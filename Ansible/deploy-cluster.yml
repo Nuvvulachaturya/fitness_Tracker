@@ -1,0 +1,70 @@
+---
+- name: Deploy Kubernetes apps
+  hosts: localhost
+  connection: local
+  gather_facts: no
+
+  tasks:
+    - name: Apply MySQL deployment
+      kubernetes.core.k8s:
+        kubeconfig: /root/.kube/config
+        state: present
+        definition: "{{ lookup('file', 'mysql-deployment.yaml') }}"
+
+    - name: Apply MySQL service
+      kubernetes.core.k8s:
+        kubeconfig: /root/.kube/config
+        state: present
+        definition: "{{ lookup('file', 'mysql-service.yaml') }}"
+
+    - name: Apply Backend deployment
+      kubernetes.core.k8s:
+        kubeconfig: /root/.kube/config
+        state: present
+        definition: "{{ lookup('file', 'fitness-backend-deployment.yaml') }}"
+
+    - name: Apply Backend service
+      kubernetes.core.k8s:
+        kubeconfig: /root/.kube/config
+        state: present
+        definition: "{{ lookup('file', 'fitness-backend-service.yaml') }}"
+
+    - name: Apply Frontend deployment
+      kubernetes.core.k8s:
+        kubeconfig: /root/.kube/config
+        state: present
+        definition: "{{ lookup('file', 'fitness-frontend-deployment.yaml') }}"
+
+    - name: Apply Frontend service
+      kubernetes.core.k8s:
+        kubeconfig: /root/.kube/config
+        state: present
+        definition: "{{ lookup('file', 'fitness-frontend-service.yaml') }}"
+
+    - name: Wait for frontend pod to be running
+      kubernetes.core.k8s_info:
+        kubeconfig: /root/.kube/config
+        kind: Pod
+        namespace: fitness-app
+        label_selectors:
+          - app=fitness-frontend
+      register: frontend_pods
+      until: frontend_pods.resources | selectattr('status.phase','equalto','Running') | list | length > 0
+      retries: 10
+      delay: 5
+
+    - name: Show frontend pod info
+      debug:
+        var: frontend_pods.resources
+
+    - name: Get frontend service info
+      kubernetes.core.k8s_info:
+        kubeconfig: /root/.kube/config
+        kind: Service
+        namespace: fitness-app
+        name: fitness-frontend
+      register: frontend_svc
+
+    - name: Show frontend NodePort
+      debug:
+        msg: "Frontend NodePort: {{ frontend_svc.resources[0].spec.ports[0].nodePort }}"

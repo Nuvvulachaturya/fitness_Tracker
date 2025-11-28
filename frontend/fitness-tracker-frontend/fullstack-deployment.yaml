@@ -1,0 +1,207 @@
+# ------------------------ MySQL Database Deployment ------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fitness-mysql
+  namespace: fitness-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fitness-mysql
+  template:
+    metadata:
+      labels:
+        app: fitness-mysql
+    spec:
+      containers:
+        - name: mysql
+          image: mysql:8.0
+          ports:
+            - containerPort: 3306
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: Tharntype@123
+            - name: MYSQL_DATABASE
+              value: fitness_db
+          volumeMounts:
+            - name: mysql-storage
+              mountPath: /var/lib/mysql
+      volumes:
+        - name: mysql-storage
+          persistentVolumeClaim:
+            claimName: mysql-pvc
+
+---
+# MySQL Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: fitness-mysql-service
+  namespace: fitness-app
+spec:
+  selector:
+    app: fitness-mysql
+  ports:
+    - protocol: TCP
+      port: 3306
+      targetPort: 3306
+  type: ClusterIP
+
+---
+# MySQL PersistentVolumeClaim
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mysql-pvc
+  namespace: fitness-app
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+
+---
+# ------------------------ Backend Deployment ------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fitness-backend
+  namespace: fitness-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fitness-backend
+  template:
+    metadata:
+      labels:
+        app: fitness-backend
+    spec:
+      containers:
+        - name: fitness-backend
+          image: nuvvulachaturya/fitness-backend:v1
+          ports:
+            - containerPort: 8081
+          env:
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:mysql://fitness-mysql-service:3306/fitness_db
+            - name: SPRING_DATASOURCE_USERNAME
+              value: root
+            - name: SPRING_DATASOURCE_PASSWORD
+              value: Tharntype@123
+            - name: SPRING_PROFILES_ACTIVE
+              value: kubernetes
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 60
+            periodSeconds: 30
+
+---
+# Backend Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: fitness-backend-service
+  namespace: fitness-app
+spec:
+  selector:
+    app: fitness-backend
+  ports:
+    - protocol: TCP
+      port: 8081
+      targetPort: 8081
+  type: ClusterIP
+
+---
+# ------------------------ Frontend Deployment ------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fitness-frontend
+  namespace: fitness-app
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: fitness-frontend
+  template:
+    metadata:
+      labels:
+        app: fitness-frontend
+    spec:
+      containers:
+        - name: fitness-frontend
+          image: nuvvulachaturya/fitness-frontend:v1
+          ports:
+            - containerPort: 80
+          env:
+            - name: REACT_APP_API_URL
+              value: "http://fitness-backend-service:8081/api"
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 30
+            periodSeconds: 15
+
+---
+# Frontend Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: fitness-frontend-service
+  namespace: fitness-app
+spec:
+  selector:
+    app: fitness-frontend
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+  type: LoadBalancer
+
+---
+# Ingress for external access
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fitness-app-ingress
+  namespace: fitness-app
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+spec:
+  rules:
+    - host: fitness-app.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: fitness-backend-service
+                port:
+                  number: 8081
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: fitness-frontend-service
+                port:
+                  number: 80

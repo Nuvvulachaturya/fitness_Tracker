@@ -1,0 +1,34 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fitness-backend
+  namespace: fitness-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: fitness-backend
+  template:
+    metadata:
+      labels:
+        app: fitness-backend
+    spec:
+      containers:
+        - name: backend
+          image: chaturya/fitness-backend:v1
+          ports:
+            - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: fitness-backend
+  namespace: fitness-app
+spec:
+  selector:
+    app: fitness-backend
+  ports:
+    - protocol: TCP
+      port: 8080
+      targetPort: 8080
+  type: ClusterIP
